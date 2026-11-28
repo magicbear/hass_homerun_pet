@@ -63,6 +63,9 @@ CONF_FAMILY_ID: Final = "family_id"
 CONF_TOKEN: Final = "token"
 CONF_USER_ID: Final = "user_id"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
+CONF_LAN_SERIAL: Final = "lan_camera_serial"
+CONF_LAN_HOST: Final = "lan_camera_host"
+LAN_OPTION_KEYS: Final = (CONF_LAN_SERIAL, CONF_LAN_HOST)
 
 # On-demand YS7 / Ezviz credential service (for self-hosted SRS)
 SERVICE_GET_YS7_CREDENTIALS: Final = "get_ys7_credentials"

@@ -82,12 +82,18 @@
     }
   },
   "options": {
+    "error": {
+      "incomplete_lan_options": "Enter both the camera serial and LAN IP address.",
+      "invalid_lan_host": "Enter the camera's unicast IPv4 address."
+    },
     "step": {
       "init": {
         "title": "Homerunpet Options",
         "description": "Configure cloud polling interval for device status updates.",
         "data": {
-          "scan_interval": "Data Refresh Interval (seconds)"
+          "scan_interval": "Data Refresh Interval (seconds)",
+          "lan_camera_serial": "Ezviz camera serial",
+          "lan_camera_host": "VF20 LAN IPv4 address"
         }
       }
     }

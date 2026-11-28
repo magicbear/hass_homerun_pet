@@ -1,6 +1,7 @@
 """Config flow for Homerunpet (霍曼宠物) integration."""
 from __future__ import annotations
 
+import ipaddress
 import logging
 from typing import Any, Dict, Optional
 
@@ -17,9 +18,12 @@ from .const import (
     ACCOUNT_TYPE_EMAIL,
     ACCOUNT_TYPE_PHONE,
     AREA_CODES,
+    CAMERA_CATEGORIES,
     CONF_ACCOUNT_TYPE,
     CONF_AREA_CODE,
     CONF_FAMILY_ID,
+    CONF_LAN_HOST,
+    CONF_LAN_SERIAL,
     CONF_PASSWORD,
     CONF_REGION,
     CONF_SCAN_INTERVAL,
@@ -29,6 +33,7 @@ from .const import (
     DEFAULT_REGION,
     DEFAULT_SCAN_INTERVAL_SEC,
     DOMAIN,
+    LAN_OPTION_KEYS,
     REGION_CN,
     REGION_EU,
     REGION_US,
@@ -39,6 +44,8 @@ from .homerun_api import (
     HomerunAuthError,
     HomerunConnectionError,
     HomerunError,
+    camera_serial_from_device,
+    is_camera_device,
     load_cached_thing_models,
 )
 
@@ -546,18 +553,70 @@ class HomerunConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 class HomerunOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle options for Homerunpet."""
 
+    def _camera_selector(self):
+        """List camera entities belonging to this account and family."""
+        coordinator = self.hass.data.get(DOMAIN, {}).get(self.config_entry.entry_id)
+        if coordinator is None or not coordinator.data:
+            return str
+
+        options = [selector.SelectOptionDict(value="", label="—")]
+        serials = set()
+        for serial, row in coordinator.data.items():
+            device = row.get("device", {})
+            thing_model = coordinator.client.get_device_thing_model(device)
+            model_props = {
+                prop.get("identifier")
+                for prop in thing_model.get("properties", [])
+                if isinstance(prop, dict)
+            }
+            if not is_camera_device(
+                device, row.get("properties", {}), model_props, CAMERA_CATEGORIES
+            ):
+                continue
+            camera_serial = camera_serial_from_device(row, serial)
+            if not camera_serial or camera_serial in serials:
+                continue
+            serials.add(camera_serial)
+            name = device.get("deviceName") or device.get("deviceNickName")
+            label = f"{name} ({camera_serial})" if name else camera_serial
+            options.append(selector.SelectOptionDict(value=camera_serial, label=label))
+        existing = self.config_entry.options.get(CONF_LAN_SERIAL)
+        if existing and existing not in serials:
+            options.append(selector.SelectOptionDict(value=existing, label=existing))
+        if len(options) == 1:
+            return str
+        return selector.SelectSelector(
+            selector.SelectSelectorConfig(
+                options=options, mode=selector.SelectSelectorMode.DROPDOWN
+            )
+        )
+
     async def async_step_init(
         self, user_input: Optional[Dict[str, Any]] = None
     ) -> FlowResult:
-        """Manage the options."""
+        """Manage cloud polling and optional VF20 LAN video."""
+        errors = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            values = {key: user_input.get(key, "").strip() for key in LAN_OPTION_KEYS}
+            if any(values.values()):
+                if not all(values.values()):
+                    errors["base"] = "incomplete_lan_options"
+                try:
+                    host = ipaddress.IPv4Address(values[CONF_LAN_HOST])
+                    if host.is_loopback or host.is_multicast or host.is_unspecified:
+                        raise ValueError
+                except ValueError:
+                    errors[CONF_LAN_HOST] = "invalid_lan_host"
+            if not errors:
+                return self.async_create_entry(
+                    title="", data={**self.config_entry.options, **user_input, **values}
+                )
 
-        current_interval = self.config_entry.options.get(
+        defaults = self.config_entry.options if user_input is None else user_input
+        current_interval = defaults.get(
             CONF_SCAN_INTERVAL,
             self.config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_SEC),
         )
-
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -565,6 +624,12 @@ class HomerunOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Optional(
                         CONF_SCAN_INTERVAL, default=current_interval
                     ): vol.All(vol.Coerce(int), vol.Range(min=10, max=300)),
+                    **{
+                        vol.Optional(key, description={"suggested_value": defaults.get(key, "")}):
+                            self._camera_selector() if key == CONF_LAN_SERIAL else str
+                        for key in LAN_OPTION_KEYS
+                    },
                 }
             ),
+            errors=errors,
         )
