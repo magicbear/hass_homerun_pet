@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-import re
 from typing import Any, Dict, Optional
 
 import voluptuous as vol
@@ -22,8 +21,6 @@ from .const import (
     CONF_ACCOUNT_TYPE,
     CONF_AREA_CODE,
     CONF_FAMILY_ID,
-    CONF_LAN_CAS_PIN,
-    CONF_LAN_FEATURE_CODE,
     CONF_LAN_HOST,
     CONF_PASSWORD,
     CONF_REGION,
@@ -568,10 +565,6 @@ class HomerunOptionsFlowHandler(config_entries.OptionsFlow):
                         raise ValueError
                 except ValueError:
                     errors[CONF_LAN_HOST] = "invalid_lan_host"
-                if not re.fullmatch(r"[0-9a-fA-F]{64}", values[CONF_LAN_CAS_PIN]):
-                    errors[CONF_LAN_CAS_PIN] = "invalid_cas_pin"
-                if not re.fullmatch(r"[0-9a-fA-F]{32}", values[CONF_LAN_FEATURE_CODE]):
-                    errors[CONF_LAN_FEATURE_CODE] = "invalid_feature_code"
             if not errors:
                 return self.async_create_entry(
                     title="", data={**self.config_entry.options, **user_input, **values}

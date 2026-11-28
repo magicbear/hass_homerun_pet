@@ -83,10 +83,8 @@
   },
   "options": {
     "error": {
-      "incomplete_lan_options": "Complete all four fields to enable LAN video.",
-      "invalid_lan_host": "Enter the camera's unicast IPv4 address.",
-      "invalid_cas_pin": "Enter a 64-digit hexadecimal fingerprint.",
-      "invalid_feature_code": "Enter a 32-digit hexadecimal feature code."
+      "incomplete_lan_options": "Enter both the camera serial and LAN IP address.",
+      "invalid_lan_host": "Enter the camera's unicast IPv4 address."
     },
     "step": {
       "init": {
@@ -95,9 +93,7 @@
         "data": {
           "scan_interval": "Data Refresh Interval (seconds)",
           "lan_camera_serial": "Ezviz camera serial",
-          "lan_camera_host": "VF20 LAN IPv4 address",
-          "lan_feature_code": "Ezviz client feature code",
-          "lan_cas_sha256": "Ezviz CAS certificate SHA-256 fingerprint"
+          "lan_camera_host": "VF20 LAN IPv4 address"
         }
       }
     }

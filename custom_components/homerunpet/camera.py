@@ -23,8 +23,6 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
     CAMERA_CATEGORIES,
-    CONF_LAN_CAS_PIN,
-    CONF_LAN_FEATURE_CODE,
     CONF_LAN_HOST,
     CONF_LAN_SERIAL,
     DOMAIN,
@@ -84,6 +82,8 @@ class HomerunCamera(HomerunBaseEntity, Camera):
         self._attr_icon = "mdi:cctv"
         self._cached_image: Optional[bytes] = None
         self._lan_options = entry.options
+        # Keep a stable client identity across reloads without using account data.
+        self._lan_feature_code = hashlib.sha256(entry.entry_id.encode()).hexdigest()[:32]
         relay_id = hashlib.sha256(f"{entry.entry_id}:{serial}".encode()).hexdigest()[:16]
         self._lan_relay = f"homerunpet_lan_{relay_id}"
         self._lan_lock = asyncio.Lock()
@@ -140,8 +140,7 @@ class HomerunCamera(HomerunBaseEntity, Camera):
                     self.coordinator,
                     self._lan_options[CONF_LAN_SERIAL],
                     self._lan_options[CONF_LAN_HOST],
-                    self._lan_options[CONF_LAN_FEATURE_CODE],
-                    self._lan_options[CONF_LAN_CAS_PIN].lower(),
+                    self._lan_feature_code,
                 )
                 try:
                     self._lan_producer = await asyncio.shield(start)

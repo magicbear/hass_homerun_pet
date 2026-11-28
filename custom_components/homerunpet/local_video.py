@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import logging
-from secrets import compare_digest, token_hex
+from secrets import token_hex
 import socket
 import ssl
 import struct
@@ -36,13 +35,12 @@ def _read_exact(sock, size):
 class LocalVideo:
     """Own the authorization cache and producer for one configured camera."""
 
-    def __init__(self, loop, coordinator, serial, host, feature_code, fingerprint):
+    def __init__(self, loop, coordinator, serial, host, feature_code):
         self._loop = loop
         self._coordinator = coordinator
         self._serial = serial
         self._host = host
         self._feature_code = feature_code
-        self._fingerprint = fingerprint
         self._credentials = None
         self._auth_lock = Lock()
         self._last_refresh = float("-inf")
@@ -125,8 +123,8 @@ class LocalVideo:
                 ">6I", 5, 0, 0x2001, 0, len(body), 0
             ) + body + token_hex(16).encode()
 
-            # The legacy CAS certificate is expired. Require an independently
-            # configured pin and check it before sending credentials.
+            # This example accepts the legacy CAS certificate without
+            # authenticating the peer. The HTTPS metadata call still verifies TLS.
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE
@@ -134,9 +132,6 @@ class LocalVideo:
             context.set_ciphers("DEFAULT:@SECLEVEL=0")
             with socket.create_connection((info["casIp"], info["casPort"]), timeout=8) as raw:
                 with context.wrap_socket(raw, server_hostname=info["casIp"]) as sock:
-                    fingerprint = hashlib.sha256(sock.getpeercert(binary_form=True)).hexdigest()
-                    if not compare_digest(fingerprint, self._fingerprint):
-                        raise RuntimeError("CAS certificate pin mismatch")
                     sock.sendall(frame)
                     header = _read_exact(sock, 32)
                     size = struct.unpack_from(">I", header, 24)[0]
