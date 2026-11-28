@@ -82,12 +82,22 @@
     }
   },
   "options": {
+    "error": {
+      "incomplete_lan_options": "启用 LAN 取流时请填写全部四项。",
+      "invalid_lan_host": "请输入摄像头的单播 IPv4 地址。",
+      "invalid_cas_pin": "请输入 64 位十六进制指纹。",
+      "invalid_feature_code": "请输入 32 位十六进制 Feature Code。"
+    },
     "step": {
       "init": {
         "title": "霍曼宠物选项设置",
         "description": "配置设备状态的云端轮询刷新间隔：",
         "data": {
-          "scan_interval": "数据刷新周期（秒）"
+          "scan_interval": "数据刷新周期（秒）",
+          "lan_camera_serial": "萤石摄像头序列号",
+          "lan_camera_host": "VF20 局域网 IPv4 地址",
+          "lan_feature_code": "萤石客户端 Feature Code",
+          "lan_cas_sha256": "萤石 CAS 证书 SHA-256 指纹"
         }
       }
     }

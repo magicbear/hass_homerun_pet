@@ -1,7 +1,9 @@
 """Config flow for Homerunpet (霍曼宠物) integration."""
 from __future__ import annotations
 
+import ipaddress
 import logging
+import re
 from typing import Any, Dict, Optional
 
 import voluptuous as vol
@@ -20,6 +22,9 @@ from .const import (
     CONF_ACCOUNT_TYPE,
     CONF_AREA_CODE,
     CONF_FAMILY_ID,
+    CONF_LAN_CAS_PIN,
+    CONF_LAN_FEATURE_CODE,
+    CONF_LAN_HOST,
     CONF_PASSWORD,
     CONF_REGION,
     CONF_SCAN_INTERVAL,
@@ -29,6 +34,7 @@ from .const import (
     DEFAULT_REGION,
     DEFAULT_SCAN_INTERVAL_SEC,
     DOMAIN,
+    LAN_OPTION_KEYS,
     REGION_CN,
     REGION_EU,
     REGION_US,
@@ -549,15 +555,33 @@ class HomerunOptionsFlowHandler(config_entries.OptionsFlow):
     async def async_step_init(
         self, user_input: Optional[Dict[str, Any]] = None
     ) -> FlowResult:
-        """Manage the options."""
+        """Manage cloud polling and optional VF20 LAN video."""
+        errors = {}
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            values = {key: user_input.get(key, "").strip() for key in LAN_OPTION_KEYS}
+            if any(values.values()):
+                if not all(values.values()):
+                    errors["base"] = "incomplete_lan_options"
+                try:
+                    host = ipaddress.IPv4Address(values[CONF_LAN_HOST])
+                    if host.is_loopback or host.is_multicast or host.is_unspecified:
+                        raise ValueError
+                except ValueError:
+                    errors[CONF_LAN_HOST] = "invalid_lan_host"
+                if not re.fullmatch(r"[0-9a-fA-F]{64}", values[CONF_LAN_CAS_PIN]):
+                    errors[CONF_LAN_CAS_PIN] = "invalid_cas_pin"
+                if not re.fullmatch(r"[0-9a-fA-F]{32}", values[CONF_LAN_FEATURE_CODE]):
+                    errors[CONF_LAN_FEATURE_CODE] = "invalid_feature_code"
+            if not errors:
+                return self.async_create_entry(
+                    title="", data={**self.config_entry.options, **user_input, **values}
+                )
 
-        current_interval = self.config_entry.options.get(
+        defaults = self.config_entry.options if user_input is None else user_input
+        current_interval = defaults.get(
             CONF_SCAN_INTERVAL,
             self.config_entry.data.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_SEC),
         )
-
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
@@ -565,6 +589,12 @@ class HomerunOptionsFlowHandler(config_entries.OptionsFlow):
                     vol.Optional(
                         CONF_SCAN_INTERVAL, default=current_interval
                     ): vol.All(vol.Coerce(int), vol.Range(min=10, max=300)),
+                    **{
+                        vol.Optional(key, description={"suggested_value": defaults.get(key, "")}):
+                            str
+                        for key in LAN_OPTION_KEYS
+                    },
                 }
             ),
+            errors=errors,
         )

@@ -61,6 +61,13 @@ A modern, full-featured Home Assistant custom component for **Homerunpet (霍曼
 
 Click **Configure / Options** on the integration page to adjust the background cloud polling interval (default: `30 seconds`, adjustable between `10` and `300` seconds).
 
+### Optional VF20 LAN video
+
+On HA OS / Container with Python 3.12+, HA-managed go2rtc and FFmpeg, open the integration options and fill in the VF20's LAN IPv4 address, Ezviz camera serial, Ezviz client feature code, and trusted CAS certificate SHA-256 fingerprint. Keep these values in your HA configuration. Clear all four fields to return to cloud playback.
+
+Video and audio come from the camera over LAN. Opening or refreshing an authorization session still needs internet access. Live playback requires an H.265-capable client. A LAN or pin error stops LAN playback until corrected or switched back to cloud playback.
+
+
 ---
 
 ## 🛠️ Architecture & Protocol Details

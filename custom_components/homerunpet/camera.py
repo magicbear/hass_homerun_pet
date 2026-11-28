@@ -1,7 +1,10 @@
 """Camera platform for Homerunpet (霍曼宠物) integration."""
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import logging
+import sys
 from typing import Any, Dict, List, Optional
 
 import aiohttp
@@ -13,13 +16,24 @@ from homeassistant.components.camera import (
 )
 from homeassistant.components.camera.const import StreamType
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import CAMERA_CATEGORIES, DOMAIN
+from .const import (
+    CAMERA_CATEGORIES,
+    CONF_LAN_CAS_PIN,
+    CONF_LAN_FEATURE_CODE,
+    CONF_LAN_HOST,
+    CONF_LAN_SERIAL,
+    DOMAIN,
+    LAN_OPTION_KEYS,
+)
 from .coordinator import HomerunDataUpdateCoordinator
 from .entity import HomerunBaseEntity
 from .homerun_api import HomerunApiError, camera_serial_from_device, is_camera_device
+from .local_video import LocalVideo
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +59,7 @@ async def async_setup_entry(
             }
 
             if is_camera_device(dev, props, model_props, CAMERA_CATEGORIES):
-                entities.append(HomerunCamera(coordinator, serial))
+                entities.append(HomerunCamera(coordinator, serial, entry))
 
     async_add_entities(entities)
 
@@ -61,6 +75,7 @@ class HomerunCamera(HomerunBaseEntity, Camera):
         self,
         coordinator: HomerunDataUpdateCoordinator,
         serial: str,
+        entry: ConfigEntry,
     ) -> None:
         """Initialize the camera."""
         HomerunBaseEntity.__init__(self, coordinator, serial, "camera")
@@ -68,6 +83,77 @@ class HomerunCamera(HomerunBaseEntity, Camera):
         self._attr_name = "摄像头实时画面"
         self._attr_icon = "mdi:cctv"
         self._cached_image: Optional[bytes] = None
+        self._lan_options = entry.options
+        relay_id = hashlib.sha256(f"{entry.entry_id}:{serial}".encode()).hexdigest()[:16]
+        self._lan_relay = f"homerunpet_lan_{relay_id}"
+        self._lan_lock = asyncio.Lock()
+        self._lan_producer = None
+        self._lan_stopped = False
+
+    @property
+    def _uses_lan(self) -> bool:
+        return (
+            all(self._lan_options.get(key) for key in LAN_OPTION_KEYS)
+            and self.camera_serial == self._lan_options[CONF_LAN_SERIAL]
+        )
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if self._uses_lan:
+            self.async_on_remove(
+                self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._async_close_lan)
+            )
+
+    async def async_will_remove_from_hass(self) -> None:
+        await self._async_close_lan()
+        await super().async_will_remove_from_hass()
+
+    async def _async_close_lan(self, _event=None) -> None:
+        async with self._lan_lock:
+            self._lan_stopped = True
+            if self._lan_producer:
+                await self.hass.async_add_executor_job(self._lan_producer.close)
+                self._lan_producer = None
+
+    def _lan_client(self):
+        if sys.version_info < (3, 12):
+            raise HomeAssistantError("VF20 LAN video requires Python 3.12 or later")
+        config = self.hass.data.get("go2rtc")
+        if config is None:
+            raise HomeAssistantError("VF20 LAN video requires Home Assistant go2rtc")
+        from homeassistant.components.go2rtc.const import HA_MANAGED_URL
+        from go2rtc_client import Go2RtcRestClient
+
+        if config.url != HA_MANAGED_URL:
+            raise HomeAssistantError("VF20 LAN video requires HA-managed go2rtc")
+        return Go2RtcRestClient(config.session, config.url)
+
+    async def _async_lan_source(self) -> str:
+        client = self._lan_client()
+        async with self._lan_lock:
+            if self._lan_stopped:
+                raise HomeAssistantError("VF20 LAN producer is stopping")
+            if self._lan_producer is None:
+                start = self.hass.async_add_executor_job(
+                    LocalVideo,
+                    self.hass.loop,
+                    self.coordinator,
+                    self._lan_options[CONF_LAN_SERIAL],
+                    self._lan_options[CONF_LAN_HOST],
+                    self._lan_options[CONF_LAN_FEATURE_CODE],
+                    self._lan_options[CONF_LAN_CAS_PIN].lower(),
+                )
+                try:
+                    self._lan_producer = await asyncio.shield(start)
+                except asyncio.CancelledError:
+                    # Keep ownership of a listener created after a cancelled request.
+                    self._lan_producer = await start
+                    raise
+            source = f"ffmpeg:{self._lan_producer.url}#video=copy#audio=opus/16000"
+            stream = (await client.streams.list()).get(self._lan_relay)
+            if stream is None or not any(p.url == source for p in stream.producers):
+                await client.streams.add(self._lan_relay, [source])
+            return f"rtsp://127.0.0.1:18554/{self._lan_relay}"
 
     @property
     def use_stream_for_stills(self) -> bool:
@@ -91,6 +177,9 @@ class HomerunCamera(HomerunBaseEntity, Camera):
 
     async def stream_source(self) -> Optional[str]:
         """Return a standard stream URL for HA Stream and its go2rtc provider."""
+        if self._uses_lan:
+            return await self._async_lan_source()
+
         token_data = self.coordinator.ez_token_data or {}
         source = await self.coordinator.client.async_get_ezviz_live_url(
             self.camera_serial, token_data
@@ -117,6 +206,14 @@ class HomerunCamera(HomerunBaseEntity, Camera):
         self, width: Optional[int] = None, height: Optional[int] = None
     ) -> Optional[bytes]:
         """Return bytes of camera image or snapshot."""
+        if self._uses_lan:
+            try:
+                async with asyncio.timeout(25):
+                    await self._async_lan_source()
+                    return await self._lan_client().get_jpeg_snapshot(self._lan_relay, width, height)
+            except Exception as err:
+                _LOGGER.debug("VF20 LAN snapshot unavailable (%s)", type(err).__name__)
+                return None
         if self._cached_image:
             return self._cached_image
 
