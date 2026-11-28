@@ -63,7 +63,7 @@
 
 ### VF20 局域网取流（可选）
 
-在使用 Python 3.12+、HA 内置 go2rtc 和 FFmpeg 的 HA OS / Container 中，在集成选项里填写 VF20 局域网 IPv4 地址和萤石摄像头序列号。清空两项即可恢复云端播放。
+在使用 Python 3.12+、HA 内置 go2rtc 和 FFmpeg 的 HA OS / Container 中，在集成选项里从账号的摄像头列表选择 VF20，再填写局域网 IPv4 地址。选择空白摄像头选项并清空 IP 即可恢复云端播放。
 
 示例自动生成 Feature Code，并直接接受旧版 CAS 证书。若 CAS 连接被拦截，萤石令牌可能被截获。鉴权需要联网，音视频经局域网传输，直播端需支持 H.265。
 

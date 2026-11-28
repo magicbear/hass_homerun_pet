@@ -63,7 +63,7 @@ Click **Configure / Options** on the integration page to adjust the background c
 
 ### Optional VF20 LAN video
 
-On HA OS / Container with Python 3.12+, HA-managed go2rtc and FFmpeg, enter the VF20's LAN IPv4 address and Ezviz camera serial in the integration options. Clear both fields to return to cloud playback.
+On HA OS / Container with Python 3.12+, HA-managed go2rtc and FFmpeg, select the VF20 from your account's camera list and enter its LAN IPv4 address. Select the empty camera option and clear the IP to return to cloud playback.
 
 The example generates its own Feature Code and accepts the legacy CAS certificate without verification, so a party intercepting that connection could obtain the Ezviz token. Authorization needs internet access. Media stays on the LAN and live playback requires H.265 support.
 
